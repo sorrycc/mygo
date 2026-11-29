@@ -43,6 +43,24 @@ func TestViewLinks(t *testing.T) {
 	}
 }
 
+func TestViewOtherLinks(t *testing.T) {
+	src := "[web](https://go.dev) [file](/tmp/a.go:3) [url](file:///tmp/a.go) [top](#title)\n\n# Title\n"
+	var other []string
+	o := &Options{OnOtherLink: func(url string) { other = append(other, url) }}
+	tt := ui.NewTester(func(c *ui.Context) { View(c, src, o) }, 600, 800)
+	for _, s := range []string{"web", "file", "url", "top"} {
+		if err := tt.Click(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(other, []string{"/tmp/a.go:3", "file:///tmp/a.go"}) {
+		t.Errorf("OnOtherLink got %q", other)
+	}
+	if got := tt.OpenedURLs(); !slices.Equal(got, []string{"https://go.dev"}) {
+		t.Errorf("opened %q", got)
+	}
+}
+
 func TestViewCopyButton(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) { View(c, sample, nil) }, 600, 800)
 	if err := tt.Click("Copy"); err != nil {

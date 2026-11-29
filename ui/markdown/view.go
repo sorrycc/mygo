@@ -26,6 +26,11 @@ type Options struct {
 	// router around the view, a link to #a-heading scrolls to that
 	// heading, and links of other schemes do nothing.
 	OnLink func(url string)
+	// OnOtherLink, when set and OnLink is not, handles a click on a link
+	// the view would otherwise leave alone: a path outside a router, or a
+	// scheme other than http, https and mailto, as file:. Links that open
+	// or scroll still do.
+	OnOtherLink func(url string)
 	// LoadImage loads the image at url, on a goroutine of its own, for the
 	// views to show; until it has, they show its description. Without
 	// it, images show as their descriptions. FileImages loads files.
@@ -443,6 +448,11 @@ func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) {
 		}
 	case linkAllowed(dest, c.Router() != nil):
 		l = ui.Link(c, "", dest)
+	case st.o.OnOtherLink != nil && dest != "":
+		l = ui.Link(c, "", "")
+		if l.Clicked() {
+			st.o.OnOtherLink(dest)
+		}
 	default:
 		l = ui.Link(c, "", "")
 	}

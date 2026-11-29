@@ -128,6 +128,13 @@ instead:
 app.md.OnLink = func(url string) { app.open(url) }
 ```
 
+`OnOtherLink` handles only the clicks the view would leave alone, as a
+path outside a router or a `file:` URL, and keeps the rest as they are:
+
+```go
+app.md.OnOtherLink = func(url string) { app.openFile(url) }
+```
+
 Images show their description until `LoadImage` loads them, on a
 goroutine of their own; without it, they stay descriptions, as a view
 loads nothing from the network by itself. `FileImages(dir)` loads the
