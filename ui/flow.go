@@ -222,6 +222,10 @@ func (d *dynamic) run(fn func()) {
 		if g == id {
 			return
 		}
+		// What the pointer presses and what has the focus move to the
+		// elements made in their places, so that a press goes on to
+		// click what replaced it.
+		e.carryPress(id, g)
 		// What showed goes, after its Exit if it has one, and what
 		// fn made takes its place.
 		for k := e.n(id).first; k != 0; {
@@ -551,4 +555,102 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 		}
 	}
 	bindItems[T](items, update)
+}
+
+// dynStep is where a node stands among its siblings: by its key, or by
+// its place among them when it has none.
+type dynStep struct {
+	key   any
+	index int
+}
+
+// carryPress moves the press, the count of clicks and the focus from the
+// elements shown under id to those made in their places under g, which
+// replaces them: the same keys, or the same places, down from id and g.
+func (e *engine) carryPress(id, g nodeID) {
+	move := func(old nodeID) nodeID {
+		if old == 0 || e.n(old).flags&flagRemoved != 0 {
+			return 0
+		}
+		path, ok := e.dynPath(id, g, old)
+		if !ok {
+			return 0
+		}
+		return e.dynFind(g, path)
+	}
+	if n := move(e.pressed); n != 0 {
+		old := e.pressed
+		e.pressed = n
+		if e.n(old).state&statePressed != 0 {
+			e.setState(n, statePressed, true)
+		}
+		if e.countAt == old {
+			e.countAt = n
+		}
+	}
+	if n := move(e.focused); n != 0 && e.n(n).flags&(flagFocusable|flagTextInput) != 0 {
+		e.focused = n
+		e.setState(n, stateFocused, true)
+		e.setState(n, stateFocusVisible, e.focusVisible)
+	}
+}
+
+// dynPath returns the steps from id down to node, which a Dynamic shows
+// under id, g its new elements left out, and whether node is under id.
+func (e *engine) dynPath(id, g, node nodeID) ([]dynStep, bool) {
+	var path []dynStep
+	for k := node; k != id; {
+		p := e.n(k).parent
+		if p == 0 || k == g {
+			return nil, false
+		}
+		var step dynStep
+		if x := e.ext[k]; x != nil && x.key != nil {
+			step.key = x.key
+		} else {
+			for s := e.n(p).first; s != 0 && s != k; s = e.n(s).next {
+				if s != g && e.n(s).flags&(flagRemoved|flagExiting) == 0 {
+					step.index++
+				}
+			}
+		}
+		path = append(path, step)
+		k = p
+	}
+	slices.Reverse(path)
+	return path, true
+}
+
+// dynFind returns the node the steps lead to down from g, 0 for none.
+func (e *engine) dynFind(g nodeID, path []dynStep) nodeID {
+	k := g
+	for _, step := range path {
+		found := nodeID(0)
+		i := 0
+		for s := e.n(k).first; s != 0; s = e.n(s).next {
+			if e.n(s).flags&(flagRemoved|flagExiting) != 0 {
+				continue
+			}
+			x := e.ext[s]
+			if step.key != nil {
+				if x != nil && sameKey(x.key, step.key) {
+					found = s
+					break
+				}
+				continue
+			}
+			if i == step.index {
+				if x == nil || x.key == nil {
+					found = s
+				}
+				break
+			}
+			i++
+		}
+		if found == 0 {
+			return 0
+		}
+		k = found
+	}
+	return k
 }
