@@ -133,3 +133,17 @@ func TestTextGapUp(t *testing.T) {
 		t.Errorf("Up from %q went to %d, want 1", "two", got)
 	}
 }
+
+// AfterInput runs after the handlers of each input event: the click's
+// press and release, and the move before them.
+func TestAfterInput(t *testing.T) {
+	var order []string
+	tt := NewTester(func() {
+		AfterInput(func() { order = append(order, "after") })
+		Button("Go").OnClick(func() { order = append(order, "click") })
+	}, 200, 100)
+	tt.Click("Go")
+	if i := slices.Index(order, "click"); i < 0 || i == len(order)-1 || order[i+1] != "after" {
+		t.Errorf("ran %v", order)
+	}
+}

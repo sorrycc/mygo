@@ -99,6 +99,21 @@ func (e *engine) watch(fn func(ev *platform.SurfaceEvent)) {
 	e.watchers = append(e.watchers, fn)
 }
 
+// AfterInput runs fn after each input event of the window that calls it,
+// once the event's handlers ran: a press, a key, a move of the pointer, a
+// scroll, typing, a drop. It is for an app that keeps its state outside
+// signals and asks for its views to follow it once handlers changed it.
+// Call it in a view, a handler or an effect; it lasts as long as the
+// window.
+func AfterInput(fn func()) {
+	c := here()
+	if c == &outside {
+		panic("ui.AfterInput called outside a window")
+	}
+	e := c.e
+	e.watch(func(*platform.SurfaceEvent) { e.afterEvent = append(e.afterEvent, fn) })
+}
+
 // runAfterEvent runs what the watchers left to run once the event was
 // handled (afterEvent).
 func (e *engine) runAfterEvent() {
