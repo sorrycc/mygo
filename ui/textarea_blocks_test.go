@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -91,5 +92,30 @@ func TestTextRangeDecorations(t *testing.T) {
 	}, 300, 120)
 	if ops := fillsIn(tt, deco); len(ops) < 2 {
 		t.Errorf("%d decoration lines, want 2", len(ops))
+	}
+}
+
+// A text area bound to a ScrollState tells where it is scrolled, and
+// scrolls where the state's ScrollTo asks.
+func TestTextAreaTrackScroll(t *testing.T) {
+	s := NewSignal(strings.Repeat("line\n", 200))
+	st := NewScrollState()
+	tt := NewTester(func() {
+		TextAreaBase(s).TrackScroll(st).Style(style.Width(200), style.Height(100)).Label("Input")
+	}, 220, 120)
+	ed := editOf(t, tt, "Input")
+	if st.Y() != 0 || st.MaxY() <= 0 {
+		t.Fatalf("at the start Y %v MaxY %v", st.Y(), st.MaxY())
+	}
+	st.ScrollTo(0, 300)
+	tt.Frame()
+	tt.Frame()
+	if ed.scrollY != 300 || st.Y() != 300 {
+		t.Errorf("scrolled to %v, the state reads %v, want 300", ed.scrollY, st.Y())
+	}
+	tt.Scroll(Point{100, 50}, 0, 50)
+	tt.Frame()
+	if st.Y() != ed.scrollY || st.Y() == 300 {
+		t.Errorf("after the wheel the state reads %v, the area is at %v", st.Y(), ed.scrollY)
 	}
 }

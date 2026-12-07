@@ -91,7 +91,7 @@ func (s *ScrollState) ScrollTo(x, y float32, a ...Animation) {
 }
 
 // TrackScroll keeps where the element, a scroll container (ScrollView, a
-// List, a GridView), shows its content in s: s reads where the user
+// List, a GridView, a TextArea), shows its content in s: s reads where the user
 // scrolled it, and its ScrollTo scrolls it. Bound to a state already
 // scrolled, the container starts where the state is, as a page shown
 // again does where it was left.
@@ -162,6 +162,14 @@ func (t *scrollTracks) sync(presented bool) {
 // physical, and whether it scrolls sideways from the right.
 func (e *engine) scrollLimits(id nodeID) (x, y, maxX, maxY float32, rtl bool) {
 	xe := e.x(id)
+	if ed, ok := xe.widget.(*textEdit); ok && ed.multi {
+		maxX := float32(0)
+		if ed.noWrap {
+			lo, hi := ed.extentX(ed.viewW)
+			maxX = max(hi-lo-ed.viewW, 0)
+		}
+		return ed.scrollX, ed.scrollY, maxX, max(ed.height()-ed.viewH, 0), false
+	}
 	if v := virtualList(xe); v != nil {
 		off, total, view := v.bar()
 		return 0, float32(off), 0, float32(max(total-view, 0)), false
@@ -183,6 +191,19 @@ func (s *ScrollState) apply(e *engine, id nodeID) {
 	x, y := max(0, min(s.wantAt[0], maxX)), max(0, min(s.wantAt[1], maxY))
 	if rtl {
 		x = maxX - x
+	}
+	if ed, ok := e.x(id).widget.(*textEdit); ok && ed.multi {
+		// A text area scrolls itself, at once: kept by the paragraph at
+		// its top, and not to its caret.
+		s.want, s.wantA = false, nil
+		if ed.noWrap {
+			lo, _ := ed.extentX(ed.viewW)
+			ed.scrollX = lo + x
+		}
+		ed.setScroll(y)
+		ed.reveal = false
+		e.mark(id, dirtyPaint)
+		return
 	}
 	a := s.wantA
 	s.want, s.wantA = false, nil
