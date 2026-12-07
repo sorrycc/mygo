@@ -162,6 +162,8 @@ type nodeExt struct {
 	// releases on it; onPress hears a press on it begin and end.
 	onClick func()
 	onKey   func(KeyEvent) bool
+	// onInput sees the input events of the node first (OnInput).
+	onInput func(InputEvent) bool
 	// choose runs before onClick as the node is clicked: what choosing it
 	// does as an option of a combobox.
 	choose    func()

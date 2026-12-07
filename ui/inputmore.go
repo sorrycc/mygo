@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/reactive"
@@ -280,6 +281,13 @@ const (
 	// released at X, Y, with Clicks the count of quick presses.
 	InputPointerDown
 	InputPointerUp
+	// InputPointerMove reports the pointer at X, Y, with Button held, or
+	// -1 while none is; InputScroll scrolls by DX, DY at X, Y, Precise
+	// marking touchpads; InputZoom zooms by Scale at X, Y, as pinching a
+	// touchpad does. Only OnInput sees them.
+	InputPointerMove
+	InputScroll
+	InputZoom
 )
 
 // InputEvent is input that comes to an element or to one inside it, as
@@ -308,6 +316,13 @@ type InputEvent struct {
 	// Canceled says that an InputPointerUp ends a press whose release
 	// will not come: the system took it, or the window lost the keyboard.
 	Canceled bool
+	// DX, DY, Precise and Momentum are InputScroll's, and Scale
+	// InputZoom's; Time is when the event came, by the window's clock.
+	DX, DY   float32
+	Precise  bool
+	Momentum bool
+	Scale    float32
+	Time     time.Time
 }
 
 // ObserveInput has fn see the input that comes to the element or to an

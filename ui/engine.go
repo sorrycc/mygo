@@ -186,6 +186,13 @@ type engine struct {
 	theme0                             *Theme
 
 	hovered, pressed, focused nodeID
+	// inputHooks says an element has an OnInput; inputCap is the element
+	// whose OnInput took the press going on, of generation inputCapGen,
+	// and inputBtn the button pressed.
+	inputHooks  bool
+	inputCap    nodeID
+	inputCapGen uint32
+	inputBtn    int
 	// spaceHeld is the button with the focus that Space holds down, which
 	// it clicks as it goes up (spaceDown).
 	spaceHeld nodeID

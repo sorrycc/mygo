@@ -147,3 +147,40 @@ func TestAfterInput(t *testing.T) {
 		t.Errorf("ran %v", order)
 	}
 }
+
+// OnInput sees a text area's keys and presses before it, and takes those
+// it returns true for: a press it takes sends it the moves and release.
+func TestOnInput(t *testing.T) {
+	s := NewSignal("abc")
+	var seen []InputKind
+	takeA := true
+	tt := NewTester(func() {
+		Box().OnInput(func(ev InputEvent) bool {
+			seen = append(seen, ev.Kind)
+			switch ev.Kind {
+			case InputKeyDown:
+				return ev.Key == KeyA && takeA
+			case InputPointerDown:
+				return ev.Button == 1
+			}
+			return false
+		}).Children(func() {
+			TextAreaBase(s).Style(style.Width(200), style.Height(80)).Label("Input")
+		})
+	}, 220, 100)
+	tt.Click("Input")
+	tt.Type("x")
+	if s.Peek() != "abcx" && s.Peek() != "xabc" {
+		t.Errorf("typed into %q", s.Peek())
+	}
+	seen = seen[:0]
+	before := s.Peek()
+	tt.Key(0, KeyA)
+	tt.Type("a")
+	if !slices.Contains(seen, InputKeyDown) {
+		t.Errorf("saw %v", seen)
+	}
+	if strings.Count(s.Peek(), "a") != strings.Count(before, "a")+1 {
+		t.Errorf("after the key taken and the text typed: %q", s.Peek())
+	}
+}

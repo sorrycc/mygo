@@ -373,6 +373,9 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 	if len(e.afterEvent) > 0 {
 		defer e.runAfterEvent()
 	}
+	if e.interceptInput(&ev) {
+		return true
+	}
 	switch ev.Kind {
 	case platform.PointerDown:
 		e.byFinger = ev.Touch
