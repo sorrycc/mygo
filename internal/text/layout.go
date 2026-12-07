@@ -2572,3 +2572,17 @@ func isRTL(para []rune, neutral bool) bool {
 	}
 	return neutral
 }
+
+// objectAt returns the span holding rune i if it is an object, else nil.
+func objectAt(spans []Span, i int) *Span {
+	k, _ := slices.BinarySearchFunc(spans, i, func(sp Span, i int) int {
+		if sp.End <= i {
+			return -1
+		}
+		return 1
+	})
+	if k < len(spans) && spans[k].ObjectWidth > 0 {
+		return &spans[k]
+	}
+	return nil
+}
