@@ -573,7 +573,7 @@ type Terminal struct {
 	launch *pty.Options
 	timer  *time.Timer // starts the program when no view does
 	// fg is the process group last seen in the foreground of proc's
-	// terminal (see resetLeftModes).
+	// terminal (see shellTookBack).
 	fg int
 
 	srcOnce sync.Once
@@ -883,7 +883,7 @@ func (t *Terminal) write(p []byte) {
 		if t.opts.ShellIntegration {
 			t.prompt.feed(p)
 		}
-		t.resetLeftModes()
+		t.shellTookBack()
 		t.term.Write(p)
 		ev, t.events = t.events, events{}
 		if ev.title {
@@ -904,12 +904,16 @@ func (t *Terminal) write(p []byte) {
 // cursor. The shell's own bracketed pastes stay.
 const leftModes = "\x1b[?9;1000;1002;1003;1004;1005;1006;1015;1016l\x1b[=0;1u\x1b[>4;0m\x1b[?25h"
 
-// resetLeftModes turns off leftModes when the program's shell takes its
-// terminal back from a job, which a program killed (or crashed) leaves on:
-// otherwise the shell gets the mouse's and keys' reports as text. A job
-// that ends well turned them off already. It runs with t.mu held, before
-// the output that follows, so that the shell sets what it wants again.
-func (t *Terminal) resetLeftModes() {
+// shellTookBack runs when the program's shell takes its terminal back from
+// a job, as the foreground process group returns to the shell. It turns off
+// leftModes, which a program killed (or crashed) leaves on — otherwise the
+// shell gets the mouse's and keys' reports as text — and ends the work the
+// job's programs said they were doing (OSC 7501), which a program that
+// exited without clearing them leaves stuck. A job that ends well turned
+// the modes off and cleared its records already; done and failed work stays
+// until the user has seen it. It runs with t.mu held, before the output
+// that follows, so that the shell sets what it wants again.
+func (t *Terminal) shellTookBack() {
 	if t.proc == nil {
 		return
 	}
@@ -919,6 +923,9 @@ func (t *Terminal) resetLeftModes() {
 	}
 	if fg != t.fg && fg == t.proc.Pid() && t.fg != 0 {
 		t.term.Write([]byte(leftModes))
+		if t.status.ended() {
+			t.events.status = true
+		}
 	}
 	t.fg = fg
 }

@@ -754,6 +754,45 @@ func TestKilledJobModes(t *testing.T) {
 	}
 }
 
+// TestProgramStatusShellBack: a program that says it works and then exits
+// without clearing its report leaves it stuck; the terminal ends the work
+// as the shell takes its terminal back, keeping what finished until seen.
+func TestProgramStatusShellBack(t *testing.T) {
+	loadLib(t)
+	var mu sync.Mutex
+	var got []ProgramStatus
+	term := shell(t, Options{
+		Command:         []string{"/bin/sh", "-i"},
+		OnProgramStatus: func(s ProgramStatus) { mu.Lock(); got = append(got, s); mu.Unlock() },
+	})
+	tt := newTester(func() { View(term).Style(fill) }, 300, 200)
+	waitFor(t, tt, "the prompt", func() bool { return strings.Contains(term.Text(), "$") })
+	// A job that says it works and that one thing finished, then waits.
+	term.Send([]byte("sh -c 'printf \"\\033]7501;state=working:app=agent\\007\"; printf \"\\033]7501;state=done:id=fin\\007\"; read x'\r"))
+	waitFor(t, tt, "the work to show", func() bool {
+		for _, r := range term.ProgramStatus().Records {
+			if r.State == StatusWorking {
+				return true
+			}
+		}
+		return false
+	})
+	// The job ends without clearing; the shell takes the terminal back.
+	term.Send([]byte("\r"))
+	waitFor(t, tt, "the work to end and be told", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(got) == 0 {
+			return false
+		}
+		last := got[len(got)-1]
+		return len(last.Records) == 1 && last.Records[0].ID == "fin" && last.Records[0].State == StatusDone
+	})
+	if st := term.ProgramStatus(); len(st.Records) != 1 || st.Records[0].ID != "fin" || st.Records[0].State != StatusDone {
+		t.Fatalf("after the shell took back %+v", st.Records)
+	}
+}
+
 func TestExit(t *testing.T) {
 	loadLib(t)
 	exited := make(chan int, 1)
