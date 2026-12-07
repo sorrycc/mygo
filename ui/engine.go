@@ -38,6 +38,10 @@ type engine struct {
 	// leave once the run went through, which an element made meanwhile
 	// sees as leaving (Transition.AfterExits).
 	replacing, building nodeID
+	// kept are the elements Keep made, by their keys, and keepRun counts
+	// the runs of the Dynamics, in which a key is put in place once.
+	kept    map[any]*kept
+	keepRun uint64
 
 	root  nodeID
 	owner *reactive.Owner

@@ -179,6 +179,7 @@ func (d *dynamic) run(fn func()) {
 	// Made in an owner of its own, kept only once fn ran through: the
 	// first run in place, the next aside, in a group of their own,
 	// while what showed stays until then.
+	e.keepRun++
 	o := reactive.NewRoot()
 	g := id
 	if d.shown != nil {
@@ -242,6 +243,9 @@ func (d *dynamic) run(fn func()) {
 			k = next
 		}
 		e.remove(g)
+		if len(e.kept) > 0 {
+			e.sweepKept()
+		}
 	})
 }
 
