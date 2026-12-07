@@ -703,6 +703,13 @@ func (ed *textEdit) vertical(key Key) int {
 	switch key {
 	case KeyUp:
 		to = y - 1
+		if k := ed.paraOf(ed.caret); ed.multi && ed.gapAbove(k) > 0 {
+			// The room above a paragraph (TextGaps) is not a line before
+			// its first: Up goes on to the paragraph above.
+			if top := ed.paraTop(k); to < top+ed.gapAbove(k) {
+				to = top - 1
+			}
+		}
 	case KeyDown:
 		to = y + h + 1
 	case KeyPageUp:

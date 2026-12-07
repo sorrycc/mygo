@@ -119,3 +119,17 @@ func TestTextAreaTrackScroll(t *testing.T) {
 		t.Errorf("after the wheel the state reads %v, the area is at %v", st.Y(), ed.scrollY)
 	}
 }
+
+// Up from the first line of a paragraph with room above it goes to the
+// paragraph above, not into the room.
+func TestTextGapUp(t *testing.T) {
+	s := NewSignal("one\ntwo")
+	tt := NewTester(func() {
+		TextAreaBase(s).TextGaps([]TextGap{{Para: 1, Height: 30}}).Style(style.Width(200), style.Height(200)).Label("Input")
+	}, 220, 220)
+	ed := editOf(t, tt, "Input")
+	ed.caret, ed.anchor = 5, 5
+	if got := ed.vertical(KeyUp); got != 1 {
+		t.Errorf("Up from %q went to %d, want 1", "two", got)
+	}
+}
