@@ -70,8 +70,8 @@ type Glyph struct {
 // Shape shapes s in font f, on one line, for Painter.Glyphs: the
 // system's text engine finds the font, falls back to others for what it
 // lacks, and applies ligatures and kerning. It caches nothing: keep the
-// glyphs of text painted again. The glyphs are in visual order, X
-// ascending.
+// glyphs of text painted again, until TextGeneration changes. The glyphs
+// are in visual order, X ascending.
 func Shape(s string, f Font) []Glyph {
 	l := text.Shared().Shape(text.Params{Text: s, Style: f.style(), NoWrap: true, KeepSpaces: true})
 	var out []Glyph
@@ -83,6 +83,11 @@ func Shape(s string, f Font) []Glyph {
 	}
 	return out
 }
+
+// TextGeneration returns a number that changes whenever the text system
+// lets go of its fonts: the glyphs Shape made before then draw nothing,
+// and those kept must be shaped anew.
+func TextGeneration() uint64 { return text.Shared().Generation() }
 
 // Glyphs paints glyphs that Shape made from x, on the baseline at y, in
 // c. Glyphs outside what shows of the window are left out.
