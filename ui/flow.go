@@ -568,9 +568,10 @@ type dynStep struct {
 	index int
 }
 
-// carryPress moves the press, the count of clicks and the focus from the
-// elements shown under id to those made in their places under g, which
-// replaces them: the same keys, or the same places, down from id and g.
+// carryPress moves the press, the count of clicks, the focus and the
+// tooltip from the elements shown under id to those made in their places
+// under g, which replaces them: the same keys, or the same places, down
+// from id and g.
 func (e *engine) carryPress(id, g nodeID) {
 	move := func(old nodeID) nodeID {
 		if old == 0 || e.n(old).flags&flagRemoved != 0 {
@@ -596,6 +597,13 @@ func (e *engine) carryPress(id, g nodeID) {
 		e.focused = n
 		e.setState(n, stateFocused, true)
 		e.setState(n, stateFocusVisible, e.focusVisible)
+	}
+	if t, _ := e.tips.(*tipState); t != nil {
+		for _, old := range [...]nodeID{t.hover, t.waiting, t.shown} {
+			if n := move(old); n != 0 {
+				t.carry(old, n)
+			}
+		}
 	}
 }
 

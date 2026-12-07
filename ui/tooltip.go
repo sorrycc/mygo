@@ -208,6 +208,8 @@ type tipState struct {
 	// hidden is when the last tip went.
 	hidden time.Time
 	cancel func()
+	// waitTok is the wait going on, which a later one replaces.
+	waitTok *byte
 	l      layer
 	text   *Signal[string]
 	// looks make the tips of TooltipBase, by their anchors; style is the
@@ -313,18 +315,59 @@ func (t *tipState) update() {
 		return
 	}
 	t.waiting, t.waitLink = want, link
-	gen := e.n(want).gen
+	t.wait(delay)
+}
+
+// wait shows the tip waiting after delay, unless another waits by then.
+// The element it waits for may be made anew meanwhile (carry), and the
+// tip shows by the new.
+func (t *tipState) wait(delay time.Duration) {
+	e := t.e
+	tok := new(byte)
+	t.waitTok = tok
 	t.cancel = e.schedule(delay, func() {
 		t.cancel = nil
-		if t.waiting == want && t.waitLink == link {
-			t.waiting = 0
-			// The element it waited for may have gone, and its node made
-			// another since.
-			if e.alive(want, gen) {
-				t.show(want, link)
-			}
+		if t.waitTok != tok || t.waiting == 0 {
+			return
+		}
+		want, link := t.waiting, t.waitLink
+		t.waiting = 0
+		// The element it waited for may have gone.
+		if e.n(want).flags&flagRemoved == 0 {
+			t.show(want, link)
 		}
 	})
+}
+
+// carry moves the tip of old, shown or waiting, the element under the
+// pointer and the one with the focus, to n, made anew in old's place, as
+// a Dynamic makes its elements anew: the tip waits on, or stays.
+func (t *tipState) carry(old, n nodeID) {
+	if t.hover == old {
+		t.hover = n
+	}
+	if t.focus == old {
+		t.focus = n
+	}
+	if t.dismissed == old {
+		t.dismissed = n
+	}
+	if t.waiting == old {
+		t.waiting = n
+	}
+	if t.shown == old {
+		if t.looks[n] != nil || t.link >= 0 {
+			// Its look is made by the element: the new one's shows.
+			link := t.link
+			t.hide()
+			t.show(n, link)
+			return
+		}
+		t.shown = n
+		if t.l.anchor == old {
+			t.l.anchor, t.l.anchorGen = n, t.e.n(n).gen
+		}
+	}
 }
 
 // opens reports whether a layer opened by id shows: its menu, popover
