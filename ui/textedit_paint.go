@@ -284,6 +284,9 @@ func (ed *textEdit) draw(p *Painter, r Rect) {
 			} else {
 				p.Text(pl, ox, y, color)
 			}
+			if rp != nil || ed.ex != nil {
+				ed.paintExtras(p, k, pl, rp, ox, y, color)
+			}
 			if k == cp {
 				at := ed.caret - pa
 				for _, s := range pl.Selection(at, at+utf8.RuneCountInString(ed.composing)) {

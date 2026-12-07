@@ -17,6 +17,25 @@ type TextRange struct {
 	Start, End int
 	Color      style.Color
 	Weight     style.Weight
+	// Family, Size and Italic set the runes' font: a family, as for
+	// s.Font, and a size in DIPs. A line of larger runes grows to hold
+	// them.
+	Family string
+	Size   float32
+	Italic bool
+	// Underline and Strikethrough draw lines under and through the runes,
+	// in DecorationColor when it is set, else in their color.
+	Underline, Strikethrough bool
+	DecorationColor          style.Color
+	// Hidden hides the runes: they take no room and draw nothing, while
+	// the caret and the selection still go over them, as the marks of
+	// Markdown a live preview hides.
+	Hidden bool
+	// ObjectWidth, ObjectHeight and ObjectDescent, when ObjectWidth is
+	// set, make each rune an inline object of a text area: a box that
+	// wide, standing that high on the baseline and that deep below it,
+	// which TextAreaElement.DrawObjects paints.
+	ObjectWidth, ObjectHeight, ObjectDescent float32
 	// Background fills the range and Radius rounds its corners.
 	Background style.Color
 	Radius     float32
@@ -40,9 +59,106 @@ func (r TextRange) hasBox() bool {
 	return r.Background.A > 0 || r.PaddingX > 0 || r.BorderWidth > 0 && r.BorderColor.A > 0
 }
 
-// TextRanges styles runs of the input's text: their colors, weights and
-// boxes. Ranges may overlap and nest, as the attributes of an attributed
-// string do: where they do, each of Color and Weight is that of the last
+// hiddenWidth is the advance of a Hidden rune: an object, which draws no
+// glyph, too narrow to see.
+const hiddenWidth = 1.0 / 4096
+
+// shapes reports whether the range changes how its runes lay out.
+func (r *TextRange) shapes() bool {
+	return r.Weight > 0 || r.PaddingX > 0 || r.Family != "" || r.Size > 0 || r.Italic || r.Hidden || r.ObjectWidth > 0
+}
+
+// paints reports whether the range changes how its runes paint, or is an
+// object DrawObjects paints.
+func (r *TextRange) paints() bool {
+	return r.Color.A > 0 || r.hasBox() || r.Underline || r.Strikethrough || r.ObjectWidth > 0 && !r.Hidden
+}
+
+// span is how the range lays its runes out, up to end.
+func (r *TextRange) span(end int) text.Span {
+	sp := text.Span{End: end, Family: r.Family, Size: r.Size, Weight: int(r.Weight), Italic: r.Italic, PaddingX: max(r.PaddingX, 0)}
+	switch {
+	case r.Hidden:
+		sp.ObjectWidth = hiddenWidth
+	case r.ObjectWidth > 0:
+		sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent = r.ObjectWidth, r.ObjectHeight, r.ObjectDescent
+	}
+	return sp
+}
+
+// rangeAttr is an attribute of a TextRange beyond its color, weight and
+// box, which the last range setting it gives where ranges overlap.
+type rangeAttr int
+
+const (
+	attrFamily rangeAttr = iota
+	attrSize
+	attrItalic
+	attrUnderline
+	attrStrike
+	attrDecoration
+	attrHidden
+	attrObject
+	rangeAttrs
+)
+
+// sets reports whether r sets attribute a.
+func (r *TextRange) sets(a rangeAttr) bool {
+	switch a {
+	case attrFamily:
+		return r.Family != ""
+	case attrSize:
+		return r.Size > 0
+	case attrItalic:
+		return r.Italic
+	case attrUnderline:
+		return r.Underline
+	case attrStrike:
+		return r.Strikethrough
+	case attrDecoration:
+		return r.DecorationColor.A > 0
+	case attrHidden:
+		return r.Hidden
+	case attrObject:
+		return r.ObjectWidth > 0
+	}
+	return false
+}
+
+// take sets attribute a of r to that of from.
+func (r *TextRange) take(a rangeAttr, from *TextRange) {
+	switch a {
+	case attrFamily:
+		r.Family = from.Family
+	case attrSize:
+		r.Size = from.Size
+	case attrItalic:
+		r.Italic = true
+	case attrUnderline:
+		r.Underline = true
+	case attrStrike:
+		r.Strikethrough = true
+	case attrDecoration:
+		r.DecorationColor = from.DecorationColor
+	case attrHidden:
+		r.Hidden = true
+	case attrObject:
+		r.ObjectWidth, r.ObjectHeight, r.ObjectDescent = from.ObjectWidth, from.ObjectHeight, from.ObjectDescent
+	}
+}
+
+// sameLook reports whether runs a and b look alike but for their boxes.
+func sameLook(a, b TextRange) bool {
+	a.Start, a.End, a.box, a.joined = 0, 0, 0, false
+	b.Start, b.End, b.box, b.joined = 0, 0, 0, false
+	a.Background, a.Radius, a.BorderWidth, a.BorderColor, a.PaddingX = b.Background, b.Radius, b.BorderWidth, b.BorderColor, b.PaddingX
+	return a == b
+}
+
+// TextRanges styles runs of the input's text: their colors, weights,
+// fonts, decorations and boxes, and in a text area hides them or makes
+// them objects. Ranges may overlap and nest, as the attributes of an
+// attributed string do: where they do, each attribute is that of the last
 // range given that sets it. The box (background, border, radius and
 // padding) comes from the last range with a fill, border or padding, and
 // each range draws its box as one, whatever colors and weights other
@@ -158,6 +274,7 @@ type rangeMerge struct {
 	points, starts []int
 	all, colors    rangeHeap
 	weights, boxes rangeHeap
+	attrs          [rangeAttrs]rangeHeap
 }
 
 // sortRanges splits the ranges into runs apart, sorted by start, where
@@ -178,6 +295,9 @@ func (tr *textRanges) sortRanges() {
 	slices.SortFunc(starts, func(a, b int) int { return given[a].Start - given[b].Start })
 	m.all, m.colors, m.weights = m.all[:0], m.colors[:0], m.weights[:0]
 	m.boxes = m.boxes[:0]
+	for a := range m.attrs {
+		m.attrs[a] = m.attrs[a][:0]
+	}
 	out, next := tr.ranges[:0], 0
 	for k := 0; k+1 < len(points); k++ {
 		from, to := points[k], points[k+1]
@@ -193,6 +313,11 @@ func (tr *textRanges) sortRanges() {
 			if given[i].hasBox() {
 				m.boxes.push(i)
 			}
+			for a := range rangeAttrs {
+				if given[i].sets(a) {
+					m.attrs[a].push(i)
+				}
+			}
 		}
 		if _, ok := m.all.top(given, from); !ok {
 			continue // between ranges
@@ -204,6 +329,11 @@ func (tr *textRanges) sortRanges() {
 		if i, ok := m.weights.top(given, from); ok {
 			r.Weight = given[i].Weight
 		}
+		for a := range rangeAttrs {
+			if i, ok := m.attrs[a].top(given, from); ok {
+				r.take(a, &given[i])
+			}
+		}
 		if i, ok := m.boxes.top(given, from); ok {
 			b := given[i]
 			r.Background, r.Radius, r.PaddingX = b.Background, b.Radius, b.PaddingX
@@ -211,7 +341,7 @@ func (tr *textRanges) sortRanges() {
 			r.box = i + 1
 		}
 		if n := len(out); n > 0 && out[n-1].End == from && out[n-1].box == r.box {
-			if prev := &out[n-1]; prev.Color == r.Color && prev.Weight == r.Weight {
+			if prev := &out[n-1]; sameLook(*prev, r) {
 				prev.End = to // a run as one, as an attributed string's
 				continue
 			}
@@ -302,7 +432,7 @@ func (ed *textEdit) styleInReach(start, end int, paint bool) (string, *rangePain
 
 // styleRanges builds the layout spans of ranges, runs sorted and apart, in
 // runes start up to end of the text and, if paint, how to paint them. Only
-// weights and padding need layout spans. An input method's composition at
+// fonts, padding, hidden runes and objects need layout spans. An input method's composition at
 // the caret, between start and end, sits unstyled between the runs, and
 // those after it move past it.
 func (ed *textEdit) styleRanges(ranges []TextRange, start, end int, paint bool) (string, *rangePaint) {
@@ -315,7 +445,7 @@ func (ed *textEdit) styleRanges(ranges []TextRange, start, end int, paint bool) 
 				reach = i
 				break
 			}
-			shapes = shapes || (r.Weight > 0 || r.PaddingX > 0) && max(r.Start, start) < min(r.End, end)
+			shapes = shapes || r.shapes() && max(r.Start, start) < min(r.End, end)
 		}
 		if !shapes {
 			return "", nil
@@ -351,7 +481,7 @@ func (ed *textEdit) styleRanges(ranges []TextRange, start, end int, paint bool) 
 				runs = append(runs, TextRange{})
 			}
 		}
-		st := text.Span{End: to, Weight: int(r.Weight), PaddingX: max(r.PaddingX, 0)}
+		st := r.span(to)
 		if r.box != 0 {
 			st.Slice, st.OpenStart, st.OpenEnd = true, openStart, openEnd
 		}
@@ -386,8 +516,8 @@ func (ed *textEdit) styleRanges(ranges []TextRange, start, end int, paint bool) 
 		} else {
 			add(local(from, true), local(to, false), r, openStart, openEnd)
 		}
-		shapes = shapes || r.Weight > 0 || r.PaddingX > 0
-		paints = paints || r.Color.A > 0 || r.hasBox()
+		shapes = shapes || r.shapes()
+		paints = paints || r.paints()
 	}
 	key := ""
 	if shapes {

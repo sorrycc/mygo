@@ -25,12 +25,20 @@ type rowHeights struct {
 	psum   []float64
 	pcount []int
 	dirty  bool
+	// fsum and fcount sum the heights and count the fixed rows, which the
+	// estimate leaves out (setFixed).
+	fsum   float64
+	fcount int
 }
 
 type heights struct {
 	h     [heightBlock]float32
 	known uint64
+	// fixed are the known rows whose heights are given, not measured: the
+	// estimate of the others is not of them.
+	fixed uint64
 	sum   float64
+	fsum  float64
 }
 
 // block returns where block b is or would go among the blocks, and
@@ -45,9 +53,12 @@ func (hs *rowHeights) index() {
 	hs.psum = slices.Grow(hs.psum[:0], m+1)[:m+1]
 	hs.pcount = slices.Grow(hs.pcount[:0], m+1)[:m+1]
 	hs.psum[0], hs.pcount[0] = 0, 0
+	hs.fsum, hs.fcount = 0, 0
 	for k, blk := range hs.blocks {
 		hs.psum[k+1] = hs.psum[k] + blk.sum
 		hs.pcount[k+1] = hs.pcount[k] + bits.OnesCount64(blk.known)
+		hs.fsum += blk.fsum
+		hs.fcount += bits.OnesCount64(blk.fixed)
 	}
 	hs.dirty = false
 }
@@ -55,8 +66,8 @@ func (hs *rowHeights) index() {
 // estimate returns the height of rows not measured.
 func (hs *rowHeights) estimate() float64 {
 	hs.index()
-	if k := hs.pcount[len(hs.blocks)]; k > 0 {
-		return hs.psum[len(hs.blocks)] / float64(k)
+	if k := hs.pcount[len(hs.blocks)] - hs.fcount; k > 0 {
+		return (hs.psum[len(hs.blocks)] - hs.fsum) / float64(k)
 	}
 	return hs.def
 }
@@ -118,7 +129,13 @@ func (hs *rowHeights) rowAt(y, gap float64) int {
 }
 
 // set records that row i measured h.
-func (hs *rowHeights) set(i int, h float32) {
+func (hs *rowHeights) set(i int, h float32) { hs.put(i, h, false) }
+
+// setFixed records that row i is h high, given rather than measured, as a
+// row folded away: the rows not measured are not estimated by it.
+func (hs *rowHeights) setFixed(i int, h float32) { hs.put(i, h, true) }
+
+func (hs *rowHeights) put(i int, h float32, fixed bool) {
 	if i < 0 || i >= hs.n {
 		return
 	}
@@ -130,20 +147,29 @@ func (hs *rowHeights) set(i int, h float32) {
 	}
 	blk := hs.blocks[k]
 	bit := uint64(1) << j
-	if blk.known&bit != 0 && blk.h[j] == h {
+	if blk.known&bit != 0 && blk.h[j] == h && (blk.fixed&bit != 0) == fixed {
 		return
 	}
 	blk.known |= bit
+	if fixed {
+		blk.fixed |= bit
+	} else {
+		blk.fixed &^= bit
+	}
 	blk.h[j] = h
 	blk.total()
 	hs.dirty = true
 }
 
 func (blk *heights) total() {
-	blk.sum = 0
+	blk.sum, blk.fsum = 0, 0
+	blk.fixed &= blk.known
 	for k := range heightBlock {
 		if blk.known&(1<<k) != 0 {
 			blk.sum += float64(blk.h[k])
+			if blk.fixed&(1<<k) != 0 {
+				blk.fsum += float64(blk.h[k])
+			}
 		}
 	}
 }

@@ -311,4 +311,3 @@ func TestDynamicBundleWithStatesNoSpuriousRestyle(t *testing.T) {
 		t.Fatalf("unchanged dynamic bundle with Hover restyled: style ID %d -> %d", idBefore, idAfter)
 	}
 }
-

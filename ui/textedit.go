@@ -157,6 +157,8 @@ type textEdit struct {
 	// set with them, so that apps without ranges link none of it.
 	tr         *textRanges
 	rangeStyle func(ed *textEdit, start, end int, paint bool) (string, *rangePaint)
+	// ex are a text area's TextBlocks and TextGaps, nil until given.
+	ex *areaExtras
 }
 
 // editPara is a paragraph of a textEdit's text: its layout, with ok while
@@ -172,6 +174,10 @@ type editPara struct {
 	// out, kept as its layout goes: what a NoWrap text area scrolls over
 	// sideways.
 	x0, x1 float32
+	// inBlk says it shows as of a TextBlock, blk high, and gap is the room
+	// above it (TextGaps), as its layout took them.
+	inBlk    bool
+	blk, gap float32
 }
 
 // maxLaid is how many paragraphs keep their layouts: those further from
@@ -424,7 +430,10 @@ func (ed *textEdit) reindex() {
 	ed.hs.resize(len(ed.paras))
 	ed.hs.def = float64(max(ed.lineH, 1))
 	for k := range ed.paras {
-		if h := ed.paras[k].h; h > 0 {
+		if blk, in := ed.blockHeight(k); in {
+			// Known without laying it out, and not the height of a line.
+			ed.hs.setFixed(k, blk+ed.gapAbove(k))
+		} else if h := ed.paras[k].h; h > 0 {
 			ed.hs.set(k, h)
 		}
 	}
@@ -498,12 +507,17 @@ func (ed *textEdit) layoutOf(k int) *text.Layout {
 		s = strings.Repeat("•", utf8.RuneCountInString(s))
 	}
 	p := ed.params(s)
-	if ed.rangeStyle != nil {
-		// The weights and padding of the TextRanges.
+	blk, inBlock := ed.blockHeight(k)
+	gap := ed.gapAbove(k)
+	if inBlock {
+		// Its text takes no room, the box of the block all there is.
+		p.Spans = text.EncodeSpans([]text.Span{{End: utf8.RuneCountInString(s), ObjectWidth: hiddenWidth}})
+	} else if ed.rangeStyle != nil {
+		// The fonts, padding, hidden runes and objects of the TextRanges.
 		a, b := ed.edges(k)
 		p.Spans, _ = ed.rangeSpans(a, b, false)
 	}
-	if pa.l != nil && pa.l.Params.Text == s && pa.l.Params.Style == p.Style && pa.l.Params.Spans == p.Spans && p.Spans == "" {
+	if pa.l != nil && pa.l.Params.Text == s && pa.l.Params.Style == p.Style && pa.l.Params.Spans == p.Spans && p.Spans == "" && !pa.inBlk && pa.gap == 0 && !inBlock && gap == 0 {
 		// The same text in the same font: only its lines break again.
 		pa.l = ed.e.text.LayoutFrom(pa.l, p)
 	} else {
@@ -518,14 +532,23 @@ func (ed *textEdit) layoutOf(k int) *text.Layout {
 			pa.l = ed.e.text.Layout(p)
 		}
 	}
+	if inBlock {
+		pa.l = collapsedLayout(pa.l, blk)
+	} else if gap > 0 {
+		pa.l = lowered(pa.l, gap)
+	}
+	pa.inBlk, pa.blk, pa.gap = inBlock, blk, gap
 	ed.e.stats.Shaped++
 	ed.geo++
 	pa.ok, pa.comp = true, comp
 	h := pa.l.Height
-	if len(pa.l.Lines) == 0 {
+	if len(pa.l.Lines) == 0 && !inBlock {
 		h = ed.lineH
 	}
 	pa.h = h
+	if inBlock {
+		ed.hs.setFixed(k, h)
+	}
 	pa.x0, pa.x1 = 0, 0
 	for i, ln := range pa.l.Lines {
 		if i == 0 || ln.X < pa.x0 {
@@ -533,7 +556,9 @@ func (ed *textEdit) layoutOf(k int) *text.Layout {
 		}
 		pa.x1 = max(pa.x1, ln.X+ln.Width)
 	}
-	ed.hs.set(k, h)
+	if !inBlock {
+		ed.hs.set(k, h)
+	}
 	return pa.l
 }
 
