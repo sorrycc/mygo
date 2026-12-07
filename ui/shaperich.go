@@ -32,6 +32,11 @@ type TextCaretPosition = text.CaretPosition
 // RuneRange is a range of runes of a layout, from Start to End.
 type RuneRange = text.Range
 
+// TextLayout is shaped and wrapped text, as ShapeText and ShapeRichText
+// return it: its Lines hold positioned Glyphs, Width and Height its size,
+// and Caret, PositionAt and the selection calls its editing geometry.
+type TextLayout = text.Layout
+
 // TextShape is how ShapeRichTextWith lays text out.
 type TextShape struct {
 	// Width wraps lines at it, in DIPs; zero only breaks at newlines.
