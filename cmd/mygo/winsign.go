@@ -30,6 +30,12 @@ type Windows struct {
 	// Windows shows keep the name. Changing it moves new installs only:
 	// an installed app is updated in its folder (default: name).
 	InstallDirName string `json:"installDirName"`
+	// ContextMenu is the label of an item the installer adds to Explorer's
+	// right-click menu of files, of folders and of a folder's background,
+	// which opens them with the app, e.g. "Open with MyApp". The app gets
+	// a file's or a folder's path as its argument. Windows 11 shows the
+	// item under "Show more options". Without it, there is no item.
+	ContextMenu string `json:"contextMenu"`
 	// Certificate is a code signing certificate (.pfx) to sign the
 	// executable, the installer and its uninstaller with, which keeps
 	// SmartScreen from warning users; signing the uninstaller needs NSIS
