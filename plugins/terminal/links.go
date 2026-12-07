@@ -15,8 +15,9 @@ import (
 var urlPattern = regexp.MustCompile(`(?:(?:https?|ftp|file)://|mailto:)[^\s"'<>` + "`" + `\x00-\x1f\x7f-\x{10ffff}]+`)
 
 // proseDelimiters end a path printed in Chinese or Japanese prose, which
-// puts no space around it; a quoted path may hold them.
-const proseDelimiters = "，。；：！？、（）【】《》「」『』"
+// puts no space around it, or an ideographic space; a quoted path may hold
+// them.
+const proseDelimiters = "，。；：！？、（）【】《》「」『』“”‘’…\u3000"
 
 // pathToken finds what may be a file path programs print as text, unquoted:
 // a run of anything but spaces, quotes and proseDelimiters.
