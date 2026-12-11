@@ -401,6 +401,14 @@ in the names of the shortcuts only. The installer of a version that sets
 `displayName` replaces the shortcuts that an earlier version made under
 the name.
 
+When the app runs from the folder, the installer and the uninstaller ask
+it to quit first, as its Quit menu item does: they run its executable with
+`mygo.QuitArg`, which an app that takes the
+[single instance lock](app.md#a-single-instance) passes on to the running
+instance. While it still runs, they ask the user to quit it and retry, and
+a silent one fails. They never list nor end processes, which antivirus
+heuristics take for malware.
+
 The installer is made with [NSIS](https://nsis.sourceforge.io). On
 Windows, `mygo build` uses NSIS when it is installed, and otherwise
 downloads it the first time it needs it: the official NSIS 3.13 zip, from

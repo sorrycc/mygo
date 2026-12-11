@@ -90,6 +90,11 @@ func (a *Application) Run() error {
 	if out := os.Getenv("MYGO_GENERATE"); out != "" {
 		return writeClient(out)
 	}
+	// Started with QuitArg, an app without the single instance lock has
+	// no instance to ask: an installer replaces its files once it quits.
+	if quitRequested() {
+		return nil
+	}
 	if !isMainThread() {
 		return errors.New("mygo: App.Run must be called from the main goroutine")
 	}

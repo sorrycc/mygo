@@ -34,7 +34,31 @@ type secondInstanceMessage struct {
 	// launch on Wayland, which only grants the focus with the launcher's
 	// token.
 	ActivationToken string `json:"activationToken,omitempty"`
+	// Quit asks the first instance to quit (QuitArg).
+	Quit bool `json:"quit,omitempty"`
 }
+
+// QuitArg, the only argument of a launch, makes RequestSingleInstanceLock
+// ask the running instance to quit, as its Quit menu item does, instead of
+// starting the app: the Windows installer of mygo build runs the app's new
+// executable so before it replaces the files, and the uninstaller the
+// installed one before it removes them. The launch exits with status 0
+// once no instance runs, or 1 when one still does after quitWait, as when
+// the user kept it open over unsaved changes or an instance of a version
+// without QuitArg runs. An app that takes no lock exits at Run.
+const QuitArg = "--mygo-quit"
+
+// quitAck is the first instance's answer to Quit.
+const quitAck = "quitting"
+
+// quitWait is how long a QuitArg launch waits for the instance to quit.
+var quitWait = 10 * time.Second
+
+// quitBySecondInstance quits the app for a QuitArg launch; tests replace it.
+var quitBySecondInstance = func() { App.Quit() }
+
+// quitRequested reports whether the app was started with QuitArg.
+func quitRequested() bool { return len(os.Args) == 2 && os.Args[1] == QuitArg }
 
 // RequestSingleInstanceLock makes sure a single instance of the app runs.
 // It returns true in the first instance. In any later instance it returns
@@ -57,6 +81,11 @@ func (a *Application) RequestSingleInstanceLock() bool {
 		return true
 	}
 	path := singleInstanceSocket(singleInstanceKey(a.Name()))
+	if quitRequested() {
+		// The questions the app asks before it quits come to the front.
+		backend().App().AllowForeground()
+		os.Exit(quitFirstInstance(path))
+	}
 	wd, _ := os.Getwd()
 	// Read before GTK starts in this process: it takes the token from the
 	// environment.
@@ -113,6 +142,40 @@ func (a *Application) RequestSingleInstanceLock() bool {
 	return true
 }
 
+// quitFirstInstance asks the instance that listens at path to quit, and
+// returns the exit status of a QuitArg launch: 0 once it no longer
+// listens, which it stops doing as it quits, or none did; 1 when it did
+// not answer that it quits, or still listens after quitWait.
+func quitFirstInstance(path string) int {
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		return 0
+	}
+	msg, _ := json.Marshal(secondInstanceMessage{Quit: true})
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	_, _ = conn.Write(msg)
+	if uc, ok := conn.(*net.UnixConn); ok {
+		_ = uc.CloseWrite()
+	}
+	answer, _ := io.ReadAll(io.LimitReader(conn, 64))
+	conn.Close()
+	if string(answer) != quitAck {
+		return 1 // a version without QuitArg, which took it for a launch
+	}
+	deadline := time.Now().Add(quitWait)
+	for {
+		conn, err := net.DialTimeout("unix", path, time.Second)
+		if err != nil {
+			return 0
+		}
+		conn.Close()
+		if time.Now().After(deadline) {
+			return 1
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // OnSecondInstance is called in the first instance when another instance
 // was started and called RequestSingleInstanceLock. Apps usually focus
 // their main window here.
@@ -135,6 +198,14 @@ func acceptSecondInstances(ln net.Listener) {
 			}
 			var msg secondInstanceMessage
 			if json.Unmarshal(data, &msg) != nil {
+				return
+			}
+			if msg.Quit {
+				_, _ = conn.Write([]byte(quitAck))
+				singleInstance.Lock()
+				quit := quitBySecondInstance
+				singleInstance.Unlock()
+				quit()
 				return
 			}
 			postMain(func() {

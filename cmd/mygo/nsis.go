@@ -208,7 +208,7 @@ BrandingText " "
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 ` + languages + `
-` + nsisVersionInfo(c) + nsisCloseApp(c) + `
+` + nsisVersionInfo(c) + nsisCloseApp(c, exe) + `
 Section
   Push "$INSTDIR"
   Call CloseApp
@@ -308,113 +308,49 @@ func nsisUninstallEntry(c *Config, uninstallKey, exe string) string {
 }
 
 // nsisCloseApp returns the installer and uninstaller functions CloseApp,
-// which quit the app running from the folder on the stack before its
-// files are replaced or deleted: they ask the windows of its processes,
-// those whose executables are in the folder, to close and, after 10 s,
-// end those still running, as an app in the tray or menu bar keeps
-// running without windows. A silent install or uninstall (/S), as an
-// update runs, quits it without asking; the others ask first and stop
-// when the user cancels.
+// which quit the app running from the folder on the stack, whose
+// executable is exe, before its files are replaced or deleted. A running
+// executable cannot be opened for writing: only then do they run it with
+// mygo.QuitArg, which asks the running instance to quit as its Quit menu
+// item does, asking in turn about what it would lose. A silent install or
+// uninstall (/S) quits it without asking first; the others ask, and stop
+// when the user cancels. While it still runs, as an instance of a version
+// without QuitArg does, which only comes to the front, they ask the user
+// to quit it and retry, and a silent one fails.
 //
-// It calls Windows through the System plugin, not a script: an installer
-// that writes a PowerShell script and runs it past the execution policy
-// is what antivirus heuristics take for malware.
-func nsisCloseApp(c *Config) string {
+// They neither list nor end processes, nor run a script: an installer
+// that does is what antivirus heuristics take for malware.
+func nsisCloseApp(c *Config, exe string) string {
 	running := nsisString(c.windowsName() + " is running. Close it to continue?")
 	stuck := nsisString(c.windowsName() + " is still running. Quit it, then try again.")
+	exe = nsisEscape(exe)
 	var out strings.Builder
 	for _, p := range []string{"", "un."} {
-		out.WriteString(`; Counts the processes whose executables are in the folder under the
-; mode on the stack, not the installer's own: "count" only counts them,
-; "close" asks the windows of each to close, as taskkill without /F does,
-; and "kill" ends them. QueryFullProcessImageName sees the paths of 64-bit
-; processes from the 32-bit installer too.
-Function ` + p + `AppProcesses
+		out.WriteString(`; Leaves 1 when the executable under the number on the stack can be
+; opened for writing, which it cannot while it runs, or is not there,
+; trying that many times, 100 ms apart; 0 otherwise.
+Function ` + p + `AppWritable
   Exch $R0
   Exch
   Exch $R1
   Push $R2
-  Push $R3
-  Push $R4
-  Push $R5
-  Push $R6
-  Push $R7
-  Push $R8
-  Push $R9
-  StrCpy $R3 0
-  System::Alloc 65536
-  Pop $R2
-  IntPtrCmp $R2 0 end
-  System::Call 'kernel32::K32EnumProcesses(p R2, i 65536, *i .R4) i .R5'
-  IntCmp $R5 0 free
-  IntOp $R4 $R4 / 4
-  StrCpy $R5 0
   loop:
-    IntCmp $R5 $R4 free 0 free
-    IntOp $R7 $R5 * 4
-    IntPtrOp $R7 $R2 + $R7
-    System::Call '*$R7(i .R6)'
-    IntOp $R5 $R5 + 1
-    System::Call 'kernel32::GetCurrentProcessId() i .R7'
-    IntCmp $R6 $R7 loop
-    ; PROCESS_QUERY_LIMITED_INFORMATION
-    System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i R6) p .R7'
-    IntPtrCmp $R7 0 loop
-    System::Call 'kernel32::QueryFullProcessImageNameW(p R7, i 0, w .R8, *i ${NSIS_MAX_STRLEN}) i .R9'
-    System::Call 'kernel32::CloseHandle(p R7)'
-    IntCmp $R9 0 loop
-    StrLen $R9 $R1
-    StrCpy $R8 $R8 $R9
-    ; StrCmp ignores case, as Windows paths do.
-    StrCmp $R8 $R1 0 loop
-    IntOp $R3 $R3 + 1
-    StrCmp $R0 "close" 0 kill
-    nsExec::Exec '"$SYSDIR\taskkill.exe" /PID $R6'
-    Pop $R9
-    Goto loop
-    kill:
-    StrCmp $R0 "kill" 0 loop
-    ; PROCESS_TERMINATE
-    System::Call 'kernel32::OpenProcess(i 0x1, i 0, i R6) p .R7'
-    IntPtrCmp $R7 0 loop
-    System::Call 'kernel32::TerminateProcess(p R7, i 1)'
-    System::Call 'kernel32::CloseHandle(p R7)'
-    Goto loop
-  free:
-  System::Free $R2
-  end:
-  StrCpy $R0 $R3
-  Pop $R9
-  Pop $R8
-  Pop $R7
-  Pop $R6
-  Pop $R5
-  Pop $R4
-  Pop $R3
-  Pop $R2
-  Pop $R1
-  Exch $R0
-FunctionEnd
-
-; Waits up to 10 s for the processes of the app in the folder on the stack
-; to quit, and leaves how many still run.
-Function ` + p + `WaitApp
-  Exch $R0
-  Push $R1
-  Push $R2
-  StrCpy $R1 100
-  loop:
-    Push $R0
-    Push "count"
-    Call ` + p + `AppProcesses
-    Pop $R2
-    StrCmp $R2 0 done
-    IntOp $R1 $R1 - 1
-    IntCmp $R1 0 done
+    IfFileExists $R1 0 yes
+    ClearErrors
+    FileOpen $R2 $R1 a
+    IfErrors 0 opened
+    IntOp $R0 $R0 - 1
+    IntCmp $R0 0 no no
     Sleep 100
     Goto loop
-  done:
-  StrCpy $R0 $R2
+  opened:
+  FileClose $R2
+  yes:
+  StrCpy $R0 1
+  Goto end
+  no:
+  StrCpy $R0 0
+  end:
   Pop $R2
   Pop $R1
   Exch $R0
@@ -424,36 +360,36 @@ FunctionEnd
 Function ` + p + `CloseApp
   Exch $0
   Push $1
-  ; With a backslash, so that the folder is no prefix of another.
-  StrCpy $1 $0 1 -1
-  StrCmp $1 "\" +2
-  StrCpy $0 "$0\"
-  Push $0
-  Push "count"
-  Call ` + p + `AppProcesses
+  Push "$0\` + exe + `"
+  Push 1
+  Call ` + p + `AppWritable
   Pop $1
-  StrCmp $1 0 done
-  IfSilent close
-  MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION ` + running + ` IDOK close
+  StrCmp $1 1 done
+  IfSilent quit
+  MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION ` + running + ` IDOK quit
   Abort
-  close:
-  Push $0
-  Push "close"
-  Call ` + p + `AppProcesses
+  ; The user may have quit it meanwhile: an executable of a version
+  ; without QuitArg would start the app again.
+  retry:
+  Push "$0\` + exe + `"
+  Push 1
+  Call ` + p + `AppWritable
   Pop $1
-  Push $0
-  Call ` + p + `WaitApp
+  StrCmp $1 1 done
+  quit:
+  ClearErrors
+  ; It waits up to 10 s for the app to quit, whose executable is let go
+  ; of soon after.
+  ExecWait '"$0\` + exe + `" ` + quitArg + `' $1
+  IfErrors stuck
+  StrCmp $1 0 0 stuck
+  Push "$0\` + exe + `"
+  Push 50
+  Call ` + p + `AppWritable
   Pop $1
-  StrCmp $1 0 done
-  Push $0
-  Push "kill"
-  Call ` + p + `AppProcesses
-  Pop $1
-  Push $0
-  Call ` + p + `WaitApp
-  Pop $1
-  StrCmp $1 0 done
-  MessageBox MB_OK|MB_ICONSTOP ` + stuck + ` /SD IDOK
+  StrCmp $1 1 done
+  stuck:
+  MessageBox MB_RETRYCANCEL|MB_ICONSTOP ` + stuck + ` /SD IDCANCEL IDRETRY retry
   SetErrorLevel 2
   Quit
   done:
@@ -465,6 +401,10 @@ FunctionEnd
 	}
 	return out.String()
 }
+
+// quitArg is mygo.QuitArg, with which the app's executable asks the
+// running instance to quit.
+const quitArg = "--mygo-quit"
 
 // nsisVersionInfo returns the commands that give the installer the file
 // properties of the app, its name, version and publisher, as Explorer

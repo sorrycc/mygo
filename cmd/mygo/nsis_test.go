@@ -85,24 +85,25 @@ func TestConfigPublisher(t *testing.T) {
 }
 
 // TestNSISCloseApp checks the functions with which the installer and the
-// uninstaller quit the app, silent ones too: through Windows, with no
-// script that antivirus heuristics take for malware.
+// uninstaller quit the app, silent ones too: they ask the app to quit,
+// with no script, and neither list nor end processes, which antivirus
+// heuristics take for malware.
 func TestNSISCloseApp(t *testing.T) {
-	script := nsisCloseApp(&Config{Name: "My App"})
+	script := nsisCloseApp(&Config{Name: "My App"}, "My App.exe")
 	for _, s := range []string{
 		"Function CloseApp\n", "Function un.CloseApp\n",
-		"Function AppProcesses\n", "Function un.AppProcesses\n",
-		"Function WaitApp\n", "Function un.WaitApp\n",
-		"  Call un.AppProcesses\n", "  Call un.WaitApp\n",
-		"IfSilent close\n",
-		"kernel32::K32EnumProcesses", "kernel32::QueryFullProcessImageNameW", "kernel32::TerminateProcess",
-		`nsExec::Exec '"$SYSDIR\taskkill.exe" /PID $R6'`,
+		"Function AppWritable\n", "Function un.AppWritable\n",
+		"  Call un.AppWritable\n",
+		"IfSilent quit\n",
+		`FileOpen $R2 $R1 a`,
+		`ExecWait '"$0\My App.exe" --mygo-quit' $1`,
+		"/SD IDCANCEL IDRETRY retry\n",
 	} {
 		if !strings.Contains(script, s) {
 			t.Errorf("no %q in:\n%s", s, script)
 		}
 	}
-	for _, s := range []string{"powershell", "ExecutionPolicy", "FileWrite"} {
+	for _, s := range []string{"powershell", "ExecutionPolicy", "FileWrite", "Enum", "Process", "taskkill", "nsExec", "System::"} {
 		if strings.Contains(strings.ToLower(script), strings.ToLower(s)) {
 			t.Errorf("%q in:\n%s", s, script)
 		}

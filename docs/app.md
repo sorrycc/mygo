@@ -112,6 +112,12 @@ func main() {
 }
 ```
 
+Started with `mygo.QuitArg` as its only argument, as the Windows
+[installer](distribution.md#the-installer) starts it, the app does not
+start: `RequestSingleInstanceLock` asks the running instance to quit, as
+`App.Quit` does, and exits with status 0 once none runs, or 1 when one
+still does after 10 s.
+
 ## Deep links
 
 Apps open URLs of their own schemes, such as `myapp://open?note=42`. List

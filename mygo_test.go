@@ -44,6 +44,9 @@ func TestMain(m *testing.M) {
 		helper := fake.New()
 		backendOnce.Do(func() { theBackend = helper })
 		packageIdentifier = os.Getenv("MYGO_TEST_IDENTIFIER")
+		if os.Getenv("MYGO_TEST_QUIT_NOW") == "1" {
+			quitWait = 0
+		}
 		App.SetName("MyGoTest")
 		if App.RequestSingleInstanceLock() {
 			fmt.Println("locked")
@@ -2280,6 +2283,64 @@ func TestSingleInstanceIdentifier(t *testing.T) {
 	}
 	if strings.TrimSpace(string(out)) != "locked" {
 		t.Fatalf("an app with another identifier printed %q", out)
+	}
+}
+
+// TestSingleInstanceQuit checks QuitArg, with which an installer asks the
+// running instance to quit: the launch exits with 0 once none runs, and
+// with 1 while one stays open; it never starts the app nor hands over.
+func TestSingleInstanceQuit(t *testing.T) {
+	if !App.RequestSingleInstanceLock() {
+		t.Fatal("first instance did not get the lock")
+	}
+	setQuit := func(fn func()) {
+		singleInstance.Lock()
+		quitBySecondInstance = fn
+		singleInstance.Unlock()
+	}
+	quitApp := quitBySecondInstance
+	t.Cleanup(func() {
+		setQuit(quitApp)
+		App.RequestSingleInstanceLock()
+	})
+	launch := func(env ...string) (string, int) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], QuitArg)
+		cmd.Env = append(os.Environ(), append([]string{"MYGO_TEST_SECOND_INSTANCE=1"}, env...)...)
+		out, err := cmd.Output()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out)), cmd.ProcessState.ExitCode()
+	}
+	asked := make(chan struct{}, 2)
+	wasAsked := func() {
+		t.Helper()
+		select {
+		case <-asked:
+		case <-time.After(wait.Guard):
+			t.Fatal("the instance was not asked to quit")
+		}
+	}
+	// The instance stays open, as over unsaved changes the user keeps.
+	setQuit(func() { asked <- struct{}{} })
+	if out, status := launch("MYGO_TEST_QUIT_NOW=1"); out != "" || status != 1 {
+		t.Errorf("with the instance open, the launch printed %q and exited with %d", out, status)
+	}
+	wasAsked()
+	// It quits, which releases the lock.
+	setQuit(func() {
+		releaseSingleInstanceLock()
+		asked <- struct{}{}
+	})
+	if out, status := launch(); out != "" || status != 0 {
+		t.Errorf("with the instance quitting, the launch printed %q and exited with %d", out, status)
+	}
+	wasAsked()
+	// None runs: there is nothing to quit, and the launch takes no lock.
+	if out, status := launch(); out != "" || status != 0 {
+		t.Errorf("with no instance, the launch printed %q and exited with %d", out, status)
 	}
 }
 

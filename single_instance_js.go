@@ -12,3 +12,7 @@ func (a *Application) RequestSingleInstanceLock() bool { return true }
 func (a *Application) OnSecondInstance(fn func(args []string, workingDir string)) (off func()) {
 	return func() {}
 }
+
+// quitRequested reports whether the app was started with QuitArg, which
+// browsers never start it with.
+func quitRequested() bool { return false }
